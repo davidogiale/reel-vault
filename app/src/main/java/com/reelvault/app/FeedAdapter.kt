@@ -1,6 +1,7 @@
 package com.reelvault.app
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
@@ -148,17 +149,31 @@ class FeedAdapter(private val cb: Callbacks) : ListAdapter<Clip, FeedAdapter.Hol
             b.handle.text = c.handle
             b.caption.text = c.caption
             b.caption.isVisible = c.caption.isNotBlank()
-            b.tag.text = c.tag
+            b.tag.text = if (c.saving) "Saving · ${c.saveProgress.detailText()}" else c.tag
             renderRail()
         }
 
         fun renderRail() {
             val c = clip ?: return
             val ctx = b.root.context
+            val pct = c.saveProgress?.percent
             b.btnSave.isVisible = c.savable
-            b.btnSave.alpha = if (c.saving) 0.6f else 1f
-            b.saveLabel.text = if (c.saving) "Saving…" else "Save"
+            b.btnSave.isEnabled = !c.saving
+            if (c.saving) {
+                b.saveRing.setSaveProgress(pct)
+                b.saveRing.isVisible = true
+            } else {
+                b.saveRing.isVisible = false
+            }
+            b.saveLabel.text = when {
+                !c.saving -> "Save"
+                pct != null -> "$pct%"
+                else -> "Saving…"
+            }
+            val saveColor = ContextCompat.getColor(ctx, if (c.saving) R.color.green else R.color.fg)
+            b.saveLabel.setTextColor(saveColor)
             b.saveIcon.setImageResource(if (c.saving) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border)
+            b.saveIcon.imageTintList = ColorStateList.valueOf(saveColor)
             b.btnSound.isVisible = c.kind == Kind.VIDEO
             b.soundIcon.setImageResource(if (cb.isMuted()) R.drawable.ic_volume_off else R.drawable.ic_volume_up)
             b.btnSpeed.isVisible = c.kind == Kind.VIDEO

@@ -137,8 +137,40 @@
             android:layout_marginTop="16dp"
             android:gravity="center_horizontal"
             android:orientation="vertical">
-            <ImageView android:id="@+id/saveIcon" style="@style/RailCircle" android:contentDescription="Save to phone" android:src="@drawable/ic_bookmark_border" />
-            <TextView android:id="@+id/saveLabel" style="@style/RailLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Save" />
+
+            <FrameLayout
+                android:layout_width="48dp"
+                android:layout_height="48dp">
+
+                <ImageView
+                    android:id="@+id/saveIcon"
+                    style="@style/RailCircle"
+                    android:contentDescription="Save to phone"
+                    android:src="@drawable/ic_bookmark_border" />
+
+                <com.google.android.material.progressindicator.CircularProgressIndicator
+                    android:id="@+id/saveRing"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:indeterminate="true"
+                    android:max="100"
+                    android:visibility="gone"
+                    app:indicatorColor="@color/green"
+                    app:indicatorInset="0dp"
+                    app:indicatorSize="48dp"
+                    app:trackColor="#33FFFFFF"
+                    app:trackCornerRadius="2dp"
+                    app:trackThickness="3dp" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/saveLabel"
+                style="@style/RailLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="Save" />
         </LinearLayout>
 
         <LinearLayout

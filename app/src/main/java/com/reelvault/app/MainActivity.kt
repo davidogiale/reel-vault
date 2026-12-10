@@ -61,6 +61,7 @@ import com.reelvault.app.databinding.ActivityMainBinding
 import com.reelvault.app.databinding.DialogLinkBinding
 import com.reelvault.app.databinding.ItemSheetRowBinding
 import com.reelvault.app.databinding.SheetActionsBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -291,6 +292,7 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks {
         gridAdapter.submitList(visibleEntries)
         buildChips()
         renderEmpty()
+        renderSaveProgress()
     }
 
     private fun savePending() = prefs.edit().putStringSet("pendingFolders", pendingFolders.toSet()).apply()
@@ -316,6 +318,7 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks {
         if (changed) userPaused = false
         currentPos = pos
         currentKey = clip.key
+        renderSaveProgress()
         if (activeHolder !== holder) activeHolder?.b?.playerView?.player = null
         if (changed || activeHolder !== holder) destroyEmbed()
         activeHolder = holder
@@ -413,20 +416,39 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks {
     override fun onSave(clip: Clip) {
         val src = clip.uri ?: return
         if (clip.saving) return
-        updateRemote(clip.key) { it.copy(saving = true) }
+        updateRemote(clip.key) { it.copy(saving = true, saveProgress = null) }
         lifecycleScope.launch {
+            var finished = false
+            val reportProgress: (Long, Long) -> Unit = { written, total ->
+                ui.post {
+                    if (!finished) {
+                        updateRemote(clip.key) {
+                            if (it.saving) it.copy(saveProgress = SaveProgress(written, total)) else it
+                        }
+                    }
+                }
+            }
             try {
                 val name = MediaRepository.cleanName(clip.caption.take(50)) ?: "reel_${System.currentTimeMillis()}"
                 val saved = withContext(Dispatchers.IO) {
-                    if (src.scheme?.startsWith("http") == true) MediaRepository.saveFromUrl(this@MainActivity, src.toString(), name)
-                    else MediaRepository.saveFromUri(this@MainActivity, src, name)
+                    if (src.scheme?.startsWith("http") == true) {
+                        MediaRepository.saveFromUrl(this@MainActivity, src.toString(), name, reportProgress)
+                    } else {
+                        MediaRepository.saveFromUri(this@MainActivity, src, name, reportProgress)
+                    }
                 }
+                finished = true
                 remote.removeAll { it.key == clip.key }
+                renderSaveProgress()
                 pendingFocus = "m:${ContentUris.parseId(saved)}"
                 snack("Saved to ${if (clip.kind == Kind.IMAGE) "Pictures" else "Movies"}/${MediaRepository.APP_FOLDER}")
                 if (access() == Access.NONE) rebuild() else reload()
+            } catch (ex: CancellationException) {
+                finished = true
+                throw ex
             } catch (ex: Exception) {
-                updateRemote(clip.key) { it.copy(saving = false) }
+                finished = true
+                updateRemote(clip.key) { it.copy(saving = false, saveProgress = null) }
                 snack("Couldn't save: ${ex.message ?: "the download failed"}")
             }
         }
@@ -467,10 +489,41 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks {
 
     private fun updateRemote(key: String, f: (Clip) -> Clip) {
         val i = remote.indexOfFirst { it.key == key }
-        if (i >= 0) {
-            remote[i] = f(remote[i])
-            rebuild()
+        if (i < 0) return
+        val updated = f(remote[i])
+        if (updated == remote[i]) return
+        remote[i] = updated
+        if (filter == null) {
+            val cIdx = clips.indexOfFirst { it.key == key }
+            if (cIdx >= 0) {
+                val newClips = clips.toMutableList()
+                newClips[cIdx] = updated
+                clips = newClips
+                feedAdapter.submitList(newClips)
+            } else {
+                rebuild()
+                return
+            }
         }
+        renderSaveProgress()
+    }
+
+    private fun renderSaveProgress() {
+        val savingClips = remote.filter { it.saving }
+        if (savingClips.isEmpty()) {
+            b.saveBanner.isVisible = false
+            return
+        }
+        val active = savingClips.firstOrNull { it.key == currentKey } ?: savingClips.first()
+        val noun = if (active.kind == Kind.IMAGE) "photo" else "video"
+        b.saveTitle.text = if (savingClips.size > 1) {
+            "Saving $noun (${savingClips.size} active)…"
+        } else {
+            "Saving $noun…"
+        }
+        b.saveDetail.text = active.saveProgress.detailText()
+        b.saveBar.setSaveProgress(active.saveProgress?.percent)
+        b.saveBanner.isVisible = true
     }
 
     // ---------------------------------------------------------------- top bar, tabs, folders

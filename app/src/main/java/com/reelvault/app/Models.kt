@@ -2,8 +2,19 @@ package com.reelvault.app
 
 import android.content.Context
 import android.net.Uri
+import android.view.View
+import com.google.android.material.progressindicator.BaseProgressIndicator
 
 enum class Kind { VIDEO, IMAGE, EMBED }
+
+/** Progress snapshot while downloading or copying a clip to phone storage. */
+data class SaveProgress(
+    val bytesWritten: Long = 0L,
+    val totalBytes: Long = -1L,
+) {
+    val percent: Int?
+        get() = if (totalBytes > 0L) ((bytesWritten * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
+}
 
 /** A video or photo that lives on the phone (read from Android's media library). */
 data class MediaEntry(
@@ -32,6 +43,7 @@ data class Clip(
     val entry: MediaEntry? = null,
     val savable: Boolean = false,
     val saving: Boolean = false,
+    val saveProgress: SaveProgress? = null,
 )
 
 fun MediaEntry.toClip(): Clip = Clip(
@@ -57,9 +69,37 @@ fun fmtDuration(ms: Long): String {
 }
 
 fun fmtSize(bytes: Long): String = when {
+    bytes <= 0L -> "0 KB"
     bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
     bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
     else -> "${(bytes / 1024).coerceAtLeast(1)} KB"
+}
+
+fun SaveProgress?.detailText(): String = when {
+    this == null || (bytesWritten <= 0L && totalBytes <= 0L) -> "Starting…"
+    totalBytes > 0L -> "${fmtSize(bytesWritten)} / ${fmtSize(totalBytes)} · ${percent ?: 0}%"
+    else -> fmtSize(bytesWritten)
+}
+
+fun BaseProgressIndicator<*>.setSaveProgress(percent: Int?) {
+    if (percent == null) {
+        if (!isIndeterminate) {
+            val prevVis = visibility
+            visibility = View.INVISIBLE
+            isIndeterminate = true
+            visibility = prevVis
+        }
+    } else {
+        val clamped = percent.coerceIn(0, 100)
+        if (isIndeterminate) {
+            val prevVis = visibility
+            visibility = View.INVISIBLE
+            isIndeterminate = false
+            progress = 0
+            visibility = prevVis
+        }
+        setProgressCompat(clamped, true)
+    }
 }
 
 fun Context.dp(v: Float): Float = v * resources.displayMetrics.density

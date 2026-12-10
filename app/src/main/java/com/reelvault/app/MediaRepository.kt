@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -79,9 +80,15 @@ object MediaRepository {
         if (rows == 0) throw IOException("Android didn't move the file")
     }
 
-    fun saveFromUrl(ctx: Context, url: String, baseName: String): Uri {
+    fun saveFromUrl(
+        ctx: Context,
+        url: String,
+        baseName: String,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)? = null,
+    ): Uri {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             setRequestProperty("User-Agent", UA)
+            setRequestProperty("Accept-Encoding", "identity")
             instanceFollowRedirects = true
             connectTimeout = 20_000
             readTimeout = 60_000
@@ -89,20 +96,52 @@ object MediaRepository {
         try {
             val code = conn.responseCode
             if (code >= 400) throw IOException("the video host answered $code")
-            return saveStream(ctx, conn.inputStream, "$baseName.mp4", "video/mp4")
+            val total = conn.contentLengthLong.takeIf { it > 0L } ?: -1L
+            onProgress?.invoke(0L, total)
+            return saveStream(ctx, conn.inputStream, "$baseName.mp4", "video/mp4", total, onProgress)
         } finally {
             conn.disconnect()
         }
     }
 
-    fun saveFromUri(ctx: Context, src: Uri, baseName: String): Uri {
+    fun saveFromUri(
+        ctx: Context,
+        src: Uri,
+        baseName: String,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)? = null,
+    ): Uri {
         val mime = ctx.contentResolver.getType(src) ?: "video/mp4"
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: if (mime.startsWith("image")) "jpg" else "mp4"
+        val total = contentLength(ctx, src)
         val input = ctx.contentResolver.openInputStream(src) ?: throw IOException("couldn't read the shared file")
-        return saveStream(ctx, input, "$baseName.$ext", mime)
+        onProgress?.invoke(0L, total)
+        return saveStream(ctx, input, "$baseName.$ext", mime, total, onProgress)
     }
 
-    private fun saveStream(ctx: Context, input: InputStream, displayName: String, mime: String): Uri {
+    private fun contentLength(ctx: Context, uri: Uri): Long {
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) {
+                    val size = c.getLong(0)
+                    if (size > 0L) return size
+                }
+            }
+        }
+        return runCatching {
+            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                afd.length.takeIf { it > 0L }
+            }
+        }.getOrNull() ?: -1L
+    }
+
+    private fun saveStream(
+        ctx: Context,
+        input: InputStream,
+        displayName: String,
+        mime: String,
+        totalBytes: Long = -1L,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)? = null,
+    ): Uri {
         val isVideo = !mime.startsWith("image")
         val collection = if (isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -117,7 +156,34 @@ object MediaRepository {
         try {
             input.use { inp ->
                 (resolver.openOutputStream(uri) ?: throw IOException("phone storage refused the file")).use { out ->
-                    inp.copyTo(out, 64 * 1024)
+                    val buf = ByteArray(16 * 1024)
+                    var written = 0L
+                    var lastEmitMs = 0L
+                    var lastPercent = -1
+                    while (true) {
+                        val read = inp.read(buf)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        out.write(buf, 0, read)
+                        written += read
+                        if (onProgress != null) {
+                            val now = SystemClock.uptimeMillis()
+                            val pct = if (totalBytes > 0L) ((written * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
+                            val shouldEmit = if (totalBytes > 0L) {
+                                (pct != lastPercent && now - lastEmitMs >= 50L) || now - lastEmitMs >= 250L || written >= totalBytes
+                            } else {
+                                now - lastEmitMs >= 100L
+                            }
+                            if (shouldEmit) {
+                                lastEmitMs = now
+                                lastPercent = pct
+                                onProgress(written, totalBytes)
+                            }
+                        }
+                    }
+                    if (onProgress != null && totalBytes > 0L && lastPercent < 100) {
+                        onProgress(written, totalBytes.coerceAtLeast(written))
+                    }
                 }
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
