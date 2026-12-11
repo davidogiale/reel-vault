@@ -789,7 +789,7 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks {
             db.input.setText(start)
             db.input.setSelection(db.input.text.length)
         }
-        db.help.text = error ?: "TikTok and X videos can be saved to your phone. Shorts and Reels play in their own player."
+        db.help.text = error ?: "TikTok, Instagram Reels and X videos can be saved to your phone. YouTube Shorts play in their own player."
         db.help.setTextColor(color(if (error != null) R.color.error else R.color.muted))
         db.btnPaste.setOnClickListener {
             val t = clipboardText()

@@ -6,8 +6,8 @@ A TikTok-style player for every video and photo on your phone.
 - Tap to pause. Hold the left or right side for 2x. Speed button locks 1x / 1.5x / 2x.
 - Hold the middle of a video (or a tile in Library) for: Delete, Create new folder, Share, Add to folder.
   Folders are real folders on the phone (moves the file).
-- Paste or share a TikTok / X link: plays as a real video and **Save** puts it in Movies/Reel Vault.
-  YouTube Shorts and Instagram Reels play in their own player.
+- Paste or share a TikTok / Instagram Reels / X link: plays as a real video and **Save** puts it in Movies/Reel Vault.
+  YouTube Shorts play in their own player.
 - Shows up in the Share sheet and in "Open with" for videos and photos.
 
 ## Build
